@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SnapRoute Custom Control Panel</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body style="background-color: #0f172a; color: white; font-family: sans-serif; min-height: 100vh; padding: 2rem;">
+
+    <div style="max-width: 1000px; width: 100%; background-color: #1e293b; padding: 2rem; border-radius: 1rem; border: 1px solid #334155; margin: 0 auto;">
+        <h1 style="font-size: 2.25rem; font-weight: bold; margin-bottom: 0.5rem; color: #f97316; text-align: center;">SnapRoute Control Workspace</h1>
+        <p style="color: #94a3b8; margin-bottom: 2rem; font-size: 0.95rem; text-align: center;">Fine-tune crop margins, rotation angles, and timestamps with real-time visual crop staging.</p>
+
+        <div style="margin-bottom: 1.5rem;">
+            <label style="display: block; margin-bottom: 0.5rem; font-size: 0.9rem; font-weight: 500; color: #cbd5e1;">Select Images to Load:</label>
+            <input type="file" id="batchPhotoInput" accept="image/*" multiple 
+                   style="display: block; font-size: 0.875rem; color: #94a3b8; background-color: #0f172a; padding: 0.75rem; border-radius: 0.5rem; border: 1px solid #334155; width: 100%; box-sizing: border-box; cursor: pointer;">
+        </div>
+
+        <div id="globalControlsCard" style="background-color: #0f172a; padding: 1.25rem; border-radius: 0.5rem; border: 2px solid #475569; margin-bottom: 2rem; display: flex; flex-direction: column; gap: 1rem; opacity: 0.6; transition: all 0.3s ease;">
+            <h4 id="globalTitle" style="margin: 0; font-size: 1.05rem; color: #94a3b8; font-weight: bold; display: flex; align-items: center; gap: 0.5rem;">⚡ Global Batch Controls (Upload photos to unlock)</h4>
+            <div style="display: flex; gap: 1.5rem; align-items: center; flex-wrap: wrap; margin-top: 0.25rem;">
+                
+                <button id="globalApplyCropBtn" disabled style="background-color: #475569; color: #94a3b8; border: none; padding: 0.5rem 1rem; font-weight: bold; border-radius: 0.25rem; font-size: 0.85rem; cursor: not-allowed; transition: all 0.3s ease;">
+                    Apply to All Rows
+                </button>
+
+                <div style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                    <span style="color: #94a3b8;">Location:</span>
+                    <label style="cursor: pointer;"><input type="radio" name="global-dir" value="bottom" checked style="vertical-align: middle;"> Bottom</label>
+                    <label style="cursor: pointer;"><input type="radio" name="global-dir" value="top" style="vertical-align: middle;"> Top</label>
+                </div>
+                
+                <div style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; flex: 1; min-width: 180px;">
+                    <span style="color: #94a3b8; white-space: nowrap;">Crop Margin:</span>
+                    <input type="range" id="globalCropSlider" min="0" max="50" step="5" value="0" style="flex: 1; accent-color: #f97316; cursor: pointer;">
+                    <span id="global-slider-val" style="color: #f97316; font-weight: bold; width: 30px; text-align: right;">0%</span>
+                </div>
+
+                <div style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; background-color: #1e293b; padding: 0.4rem 0.75rem; border-radius: 0.25rem; border: 1px solid #334155;">
+                    <span style="color: #cbd5e1; font-weight: bold;">Datestamp Color:</span>
+                    <label style="cursor: pointer;"><input type="radio" name="global-color" value="white" checked style="vertical-align: middle;"> White</label>
+                    <label style="cursor: pointer;"><input type="radio" name="global-color" value="black" style="vertical-align: middle;"> Black</label>
+                </div>
+            </div>
+        </div>
+
+        <div id="stagingArea" style="margin-top: 1.5rem; display: none;">
+            <h3 style="font-size: 1.25rem; margin-bottom: 1rem; color: #cbd5e1; border-bottom: 1px solid #334155; padding-bottom: 0.5rem;">Batch Parameter Configuration</h3>
+            <div id="batchRows" style="display: flex; flex-direction: column; gap: 1.5rem; margin-bottom: 1.5rem;">
+                </div>
+
+            <button id="processBatchBtn" style="width: 100%; background-color: #f97316; color: white; font-weight: 600; padding: 1rem; border-radius: 0.5rem; border: none; font-size: 1.1rem; cursor: pointer;">
+                Execute Modifications & Stamp
+            </button>
+        </div>
+
+        <div id="batchLoading" style="display: none; margin-top: 1.5rem; color: #f97316; font-size: 1rem; font-weight: bold; text-align: center;">
+            Running Matrix Transformation Pipelines...
+        </div>
+
+        <div id="resultsGalleryContainer" style="display: none; margin-top: 2.5rem; border-top: 2px dashed #334155; padding-top: 2rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+                <h3 style="font-size: 1.5rem; font-weight: bold; color: #22c55e; margin: 0;">Finished Stamped Output</h3>
+                <button id="downloadAllBtn" style="background-color: #22c55e; color: white; border: none; padding: 0.75rem 1.5rem; font-weight: bold; border-radius: 0.375rem; font-size: 1rem; cursor: pointer;">
+                    📦 Download All (.ZIP)
+                </button>
+            </div>
+            <div id="galleryGrid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1.5rem;"></div>
+        </div>
+    </div>
+
+    <script>
+        const fileInput = document.getElementById('batchPhotoInput');
+        const stagingArea = document.getElementById('stagingArea');
+        const globalControlsCard = document.getElementById('globalControlsCard');
+        const globalTitle = document.getElementById('globalTitle');
+        const batchRows = document.getElementById('batchRows');
+        const processBatchBtn = document.getElementById('processBatchBtn');
+        const batchLoading = document.getElementById('batchLoading');
+        const galleryContainer = document.getElementById('resultsGalleryContainer');
+        const galleryGrid = document.getElementById('galleryGrid');
+        const downloadAllBtn = document.getElementById('downloadAllBtn');
+        
+        const globalCropSlider = document.getElementById('globalCropSlider');
+        const globalSliderVal = document.getElementById('global-slider-val');
+        const globalApplyCropBtn = document.getElementById('globalApplyCropBtn');
+
+        let selectedFilesArray = [];
+        let rotationStatesTracker = {}; 
+        let rawImageObjectsCache = {}; 
+
+        globalCropSlider.addEventListener('input', (e) => {
+            globalSliderVal.innerText = `${e.target.value}%`;
+        });
+
+        globalApplyCropBtn.addEventListener('click', () => {
+            const targetPercent = globalCropSlider.value;
+            const targetDirection = document.querySelector('input[name="global-dir"]:checked').value;
+            const targetColor = document.querySelector('input[name="global-color"]:checked').value;
+
+            selectedFilesArray.forEach((_, idx) => {
+                // If setting global target to 0, uncheck the strip option for clean alignment safety
+                document.getElementById(`crop-${idx}`).checked = (targetPercent > 0);
+                
+                const slider = document.getElementById(`slider-${idx}`);
+                slider.value = targetPercent;
+                document.getElementById(`slider-val-${idx}`).innerText = `${targetPercent}%`;
+
+                if (targetDirection === "top") document.getElementById(`dir-top-${idx}`).checked = true;
+                else document.getElementById(`dir-bottom-${idx}`).checked = true;
+
+                if (targetColor === "white") document.getElementById(`color-white-${idx}`).checked = true;
+                else document.getElementById(`color-black-${idx}`).checked = true;
+
+                updateThumbnailPreview(idx);
+            });
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            batchRows.innerHTML = ''; 
+            galleryGrid.innerHTML = '';
+            galleryContainer.style.display = 'none';
+            selectedFilesArray = Array.from(e.target.files);
+            rotationStatesTracker = {}; 
+            rawImageObjectsCache = {};
+
+            if (selectedFilesArray.length === 0) {
+                stagingArea.style.display = 'none';
+                globalControlsCard.style.opacity = "0.6";
+                globalControlsCard.style.borderColor = "#475569";
+                globalTitle.style.color = "#94a3b8";
+                globalTitle.innerText = "⚡ Global Batch Controls (Upload photos to unlock)";
+                globalApplyCropBtn.disabled = true;
+                globalApplyCropBtn.style.backgroundColor = "#475569";
+                globalApplyCropBtn.style.color = "#94a3b8";
+                globalApplyCropBtn.style.cursor = "not-allowed";
+                return;
+            }
+
+            stagingArea.style.display = 'block';
+            globalControlsCard.style.opacity = "1";
+            globalControlsCard.style.borderColor = "#f97316";
+            globalTitle.style.color = "#f97316";
+            globalTitle.innerText = "⚡ Global Batch Controls (Applies to All Rows)";
+            globalApplyCropBtn.disabled = false;
+            globalApplyCropBtn.style.backgroundColor = "#f97316";
+            globalApplyCropBtn.style.color = "white";
+            globalApplyCropBtn.style.cursor = "pointer";
+
+            selectedFilesArray.forEach((file, index) => {
+                rotationStatesTracker[index] = 0; 
+
+                const row = document.createElement('div');
+                row.style.cssText = "display: flex; background-color: #0f172a; padding: 1.25rem; border-radius: 0.5rem; border: 1px solid #334155; gap: 1.25rem; align-items: flex-start; flex-wrap: wrap;";
+                
+                row.innerHTML = `
+                    <div style="width: 100px; min-width: 100px; text-align: center;">
+                        <div style="width: 100px; height: 100px; background-color: #1e293b; border-radius: 0.375rem; border: 1px solid #475569; overflow: hidden; display: flex; align-items: center; justify-content: center;">
+                            <canvas id="preview-canvas-${index}" style="max-width: 100%; max-height: 100%; object-fit: contain; transition: transform 0.2s ease; display: none;"></canvas>
+                            <span id="preview-fallback-${index}" style="font-size: 0.75rem; color: #64748b;">Loading...</span>
+                        </div>
+                        <div style="font-size: 0.75rem; color: #f97316; font-weight: bold; margin-top: 0.35rem;" id="angle-display-${index}">0°</div>
+                    </div>
+
+                    <div style="flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 0.75rem;">
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; border-bottom: 1px solid #1e293b; padding-bottom: 0.4rem;">
+                            <span style="font-size: 0.95rem; font-weight: bold; color: #cbd5e1;">${index + 1}. ${file.name}</span>
+                            
+                            <div style="display: flex; align-items: center; gap: 0.25rem;">
+                                <button type="button" class="rot-ccw" data-index="${index}" style="background-color: #334155; color: white; border: none; padding: 0.25rem 0.5rem; border-radius: 0.25rem; cursor: pointer; font-size: 0.75rem;">🔄 CCW</button>
+                                <button type="button" class="rot-cw" data-index="${index}" style="background-color: #334155; color: white; border: none; padding: 0.25rem 0.5rem; border-radius: 0.25rem; cursor: pointer; font-size: 0.75rem;">🔄 CW</button>
+                            </div>
+                        </div>
+                        
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; width: 100%;">
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1; min-width: 200px;">
+                                <span style="font-size: 0.85rem; color: #94a3b8; white-space: nowrap; width: 100px;">Date Override:</span>
+                                <input type="text" class="timestamp-override" id="override-${index}" placeholder="e.g. 2026:06:09" 
+                                       style="background-color: #1e293b; color: white; border: 1px solid #475569; padding: 0.5rem; border-radius: 0.25rem; font-size: 0.85rem; width: 100%;">
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;">
+                                <span style="color: #94a3b8;">Stamp Color:</span>
+                                <label style="cursor: pointer;"><input type="radio" name="color-${index}" id="color-white-${index}" class="crop-color" value="white" checked> White</label>
+                                <label style="cursor: pointer;"><input type="radio" name="color-${index}" id="color-black-${index}" class="crop-color" value="black"> Black</label>
+                            </div>
+                        </div>
+                        
+                        <div style="display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; background-color: #1e293b; padding: 0.6rem 0.75rem; border-radius: 0.375rem; border: 1px solid #2d3748;">
+                            
+                            <div style="display: flex; align-items: center; gap: 0.4rem; min-width: 140px;">
+                                <input type="checkbox" class="remove-stamp-check" data-index="${index}" id="crop-${index}" style="width: 1rem; height: 1rem; cursor: pointer;">
+                                <label for="crop-${index}" style="font-size: 0.85rem; color: #cbd5e1; cursor: pointer; font-weight: bold;">✂️ Strip Old Stamp</label>
+                            </div>
+                            
+                            <div style="display: flex; align-items: center; gap: 0.5rem; min-width: 150px; font-size: 0.85rem;">
+                                <span style="color: #94a3b8;">Location:</span>
+                                <label style="cursor: pointer;"><input type="radio" name="dir-${index}" id="dir-bottom-${index}" class="crop-dir" value="bottom" checked> Bottom</label>
+                                <label style="cursor: pointer;"><input type="radio" name="dir-${index}" id="dir-top-${index}" class="crop-dir" value="top" > Top</label>
+                            </div>
+                            
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1; min-width: 200px; font-size: 0.85rem;">
+                                <span style="color: #94a3b8; white-space: nowrap;">Crop Margin:</span>
+                                <input type="range" class="crop-slider" id="slider-${index}" data-index="${index}" min="0" max="50" step="5" value="0" style="flex: 1; accent-color: #f97316; cursor: pointer;">
+                                <span id="slider-val-${index}" style="color: #f97316; font-weight: bold; width: 30px; text-align: right;">0%</span>
+                            </div>
+
+                        </div>
+                    </div>
+                `;
+                batchRows.appendChild(row);
+
+                const imgObj = new Image();
+                imgObj.onload = function() {
+                    rawImageObjectsCache[index] = imgObj;
+                    document.getElementById(`preview-fallback-${index}`).style.display = "none";
+                    document.getElementById(`preview-canvas-${index}`).style.display = "block";
+                    updateThumbnailPreview(index); 
+                };
+                imgObj.src = URL.createObjectURL(file);
+            });
+
+            // Re-bind listeners for row updates
+            document.querySelectorAll('.crop-slider').forEach(slider => {
+                slider.addEventListener('input', (e) => {
+                    const idx = e.target.getAttribute('data-index');
+                    document.getElementById(`slider-val-${idx}`).innerText = `${e.target.value}%`;
+                    
+                    // Automatically toggle check status based on input threshold value mapping
+                    document.getElementById(`crop-${idx}`).checked = (e.target.value > 0);
+                    updateThumbnailPreview(idx);
+                });
+            });
+
+            document.querySelectorAll('.remove-stamp-check').forEach(box => {
+                box.addEventListener('change', (e) => {
+                    const idx = e.target.getAttribute('data-index');
+                    // If manually activating box while value sits at 0, force slider up to standard 10%
+                    const currentSlider = document.getElementById(`slider-${idx}`);
+                    if (e.target.checked && currentSlider.value == "0") {
+                        currentSlider.value = "10";
+                        document.getElementById(`slider-val-${idx}`).innerText = "10%";
+                    } else if (!e.target.checked) {
+                        currentSlider.value = "0";
+                        document.getElementById(`slider-val-${idx}`).innerText = "0%";
+                    }
+                    updateThumbnailPreview(idx);
+                });
+            });
+
+            document.querySelectorAll('.crop-dir').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    const nameAttr = e.target.getAttribute('name');
+                    const idx = nameAttr.split('-')[1];
+                    updateThumbnailPreview(idx);
+                });
+            });
+
+            document.querySelectorAll('.crop-color').forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    const nameAttr = e.target.getAttribute('name');
+                    const idx = nameAttr.split('-')[1];
+                    updateThumbnailPreview(idx);
+                });
+            });
+
+            document.querySelectorAll('.timestamp-override').forEach(input => {
+                input.addEventListener('input', (e) => {
+                    const idx = e.target.id.split('-')[1];
+                    updateThumbnailPreview(idx);
+                });
+            });
+
+            document.querySelectorAll('.rot-cw').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const idx = e.target.getAttribute('data-index');
+                    rotationStatesTracker[idx] = (rotationStatesTracker[idx] + 90) % 360;
+                    document.getElementById(`angle-display-${idx}`).innerText = `${rotationStatesTracker[idx]}°`;
+                    document.getElementById(`preview-canvas-${idx}`).style.transform = `rotate(${rotationStatesTracker[idx]}deg)`;
+                });
+            });
+
+            document.querySelectorAll('.rot-ccw').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const idx = e.target.getAttribute('data-index');
+                    rotationStatesTracker[idx] = (rotationStatesTracker[idx] - 90 + 360) % 360;
+                    document.getElementById(`angle-display-${idx}`).innerText = `${rotationStatesTracker[idx]}°`;
+                    document.getElementById(`preview-canvas-${idx}`).style.transform = `rotate(${rotationStatesTracker[idx]}deg)`;
+                });
+            });
+        });
+
+        function updateThumbnailPreview(index) {
+            const image = rawImageObjectsCache[index];
+            if (!image) return;
+
+            const canvas = document.getElementById(`preview-canvas-${index}`);
+            const ctx = canvas.getContext('2d');
+
+            const isChecked = document.getElementById(`crop-${index}`).checked;
+            const percent = parseInt(document.getElementById(`slider-${index}`).value);
+            const direction = document.querySelector(`input[name="dir-${index}"]:checked`).value;
+            const chosenColor = document.querySelector(`input[name="color-${index}"]:checked`).value;
+            const manualText = document.getElementById(`override-${index}`).value.trim ? document.getElementById(`override-${index}`).value.trim() : document.getElementById(`override-${index}`).value;
+
+            let sourceX = 0;
+            let sourceY = 0;
+            let sourceWidth = image.naturalWidth;
+            let sourceHeight = image.naturalHeight;
+
+            // FIXED: Only calculate dimensions adjustment if crop is enabled AND percent is > 0
+            if (isChecked && percent > 0) {
+                const cropFactor = percent / 100;
+                if (direction === "top") {
+                    sourceY = Math.floor(image.naturalHeight * cropFactor);
+                    sourceHeight = image.naturalHeight - sourceY;
+                } else {
+                    sourceHeight = Math.floor(image.naturalHeight * (1 - cropFactor));
+                }
+            }
+
+            canvas.width = sourceWidth;
+            canvas.height = sourceHeight;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+
+            let displayDateText = "09 Jun 2026"; 
+            if (manualText.length > 0) {
+                displayDateText = manualText;
+            }
+
+            const simFontSize = Math.floor(canvas.height * 0.04);
+            ctx.font = `bold ${simFontSize}px sans-serif`;
+            const textMetrics = ctx.measureText(displayDateText);
+            
+            const txtX = (canvas.width - textMetrics.width) / 2;
+            const txtY = canvas.height - simFontSize;
+
+            ctx.fillStyle = (chosenColor === "white") ? "rgba(0,0,0,0.8)" : "rgba(255,255,255,0.8)";
+            ctx.fillText(displayDateText, txtX + 2, txtY + 2);
+
+            ctx.fillStyle = (chosenColor === "white") ? "#ffffff" : "#000000";
+            ctx.fillText(displayDateText, txtX, txtY);
+        }
+
+        let processedImagesTracker = [];
+
+        processBatchBtn.addEventListener('click', async () => {
+            batchLoading.style.display = 'block';
+            galleryGrid.innerHTML = '';
+            galleryContainer.style.display = 'none';
+            processedImagesTracker = [];
+
+            for (let i = 0; i < selectedFilesArray.length; i++) {
+                const file = selectedFilesArray[i];
+                
+                const customText = document.getElementById(`override-${i}`).value;
+                const doCrop = document.getElementById(`crop-${i}`).checked;
+                const finalAngle = rotationStatesTracker[i] || 0;
+                const stampColor = document.querySelector(`input[name="color-${i}"]:checked`).value;
+                
+                const dirRadio = document.querySelector(`input[name="dir-${i}"]:checked`);
+                const cropDir = dirRadio ? dirRadio.value : "bottom";
+                const cropPercent = document.getElementById(`slider-${i}`).value;
+
+                const formData = new FormData();
+                formData.append("file", file);
+                formData.append("custom_timestamp", customText);
+                formData.append("rotation_angle", finalAngle);
+                formData.append("remove_old_stamp", doCrop);
+                formData.append("crop_direction", cropDir);
+                formData.append("crop_percent", cropPercent);
+                formData.append("stamp_color", stampColor); 
+
+                try {
+                    const response = await fetch('http://127.0.0.1:8000/upload-batch/', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (!response.ok) throw new Error("Error packaging file: " + file.name);
+
+                    const resultData = await response.json();
+
+                    processedImagesTracker.push({
+                        filename: `stamped_${resultData.filename}`,
+                        base64Data: resultData.stampedImage.split(',')[1]
+                    });
+
+                    const card = document.createElement('div');
+                    card.style.cssText = "background-color: #0f172a; padding: 0.75rem; border-radius: 0.5rem; border: 1px solid #334155; text-align: center; display: flex; flex-direction: column; gap: 0.75rem;";
+                    card.innerHTML = `
+                        <img src="${resultData.stampedImage}" style="width: 100%; border-radius: 0.25rem; object-fit: contain; max-height: 150px; background-color: #000;">
+                        <div style="font-size: 0.8rem; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: #cbd5e1;">${resultData.filename}</div>
+                        <a href="${resultData.stampedImage}" download="stamped_${resultData.filename}" style="background-color: #475569; color: white; text-decoration: none; padding: 0.4rem; border-radius: 0.25rem; font-size: 0.8rem; font-weight: bold; display: block; margin-top: auto;">Download</a>
+                    `;
+                    galleryGrid.appendChild(card);
+
+                } catch (err) {
+                    console.error(err);
+                    alert("Failure executing formatting array: " + err.message);
+                }
+            }
+
+            batchLoading.style.display = 'none';
+            galleryContainer.style.display = 'block';
+        });
+
+        downloadAllBtn.addEventListener('click', async () => {
+            if (processedImagesTracker.length === 0) return;
+            const zip = new JSZip();
+            processedImagesTracker.forEach(item => {
+                zip.file(item.filename, item.base64Data, { base64: true });
+            });
+            const content = await zip.generateAsync({ type: "blob" });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(content);
+            link.download = "SnapRoute_Custom_Batch.zip";
+            link.click();
+        });
+    </script>
+</body>
+</html>
